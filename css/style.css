@@ -63,6 +63,8 @@ select { appearance: none; padding-right: 1.8rem; background-image: url("data:im
 .swap { font-size: 1.25rem; width: 43px; height: 46px; padding: 0; }
 #planner-form .primary { width: 100%; min-height: 45px; }
 .hint, .details { color: var(--muted); font-size: .875rem; line-height: 1.55; }
+.route-direction { display: block; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+.direction-field { max-width: 25rem; margin-top: .75rem; }
 .panel > .hint { margin: .9rem 0 0; }
 .summary { display: flex; gap: .65rem; flex-wrap: wrap; align-items: baseline; padding-bottom: .9rem; border-bottom: 1px solid var(--border); }
 .duration { font-weight: 850; font-size: 1.75rem; letter-spacing: -.045em; color: var(--gold); }

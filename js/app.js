@@ -37,6 +37,8 @@ let stopAudit;
 const lineIcons = ['a', 'b', ...Array.from({ length: 11 }, (_, index) => 'u' + (index + 1))];
 const trainTypes = new Set(['Metro', 'Mainline']);
 const iconSelect = get('route-icon');
+const bothDirections = get('both-directions');
+const routeDirection = get('route-direction');
 for (const icon of lineIcons) iconSelect.add(new Option(icon.toUpperCase(), icon));
 
 let savedRoutes;
@@ -172,6 +174,12 @@ function routeModeLabel(route) {
   return route.mode === 'Walk' ? 'Walking' : route.mode;
 }
 
+function directionLabel(route) {
+  if (route.bidirectional || typeof route.direction !== 'string') return '';
+  const direction = route.direction.trim().replace(/^via(?:\s+|$)/i, '');
+  return direction ? 'via ' + direction : '';
+}
+
 function badge(mode, text = mode) {
   const paths = {
     Train: 'M6 15V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2ZM6 10h12M9 14h.01M15 14h.01M9 17l-3 4m9-4 3 4',
@@ -230,6 +238,8 @@ function renderNetwork() {
   get('network-list').replaceChildren(...routes.map((route) => {
     const card = element('li');
     card.append(routeBadge(route), element('strong', route.name));
+    const direction = directionLabel(route);
+    if (direction) card.append(element('p', direction, 'route-direction'));
     const first = route.stops[0].name;
     const last = route.stops.at(-1).name;
     card.append(element('p', first + (route.bidirectional ? ' ↔ ' : ' → ') + last, 'details'));
@@ -293,6 +303,8 @@ function renderJourney() {
     const details = element('span', '', 'details');
     const stopCount = walking ? '' : ' · ' + leg.stops + (leg.stops === 1 ? ' stop' : ' stops');
     details.append(routeBadge(leg.route), leg.route.name + ' · ' + leg.minutes + ' min' + stopCount);
+    const direction = directionLabel(leg.route);
+    if (direction) details.append(element('span', direction, 'route-direction'));
     row.append(element('strong', label), details);
     itinerary.append(row);
   }
@@ -344,7 +356,7 @@ function editorButton(label, action) {
 function renderEditorList() {
   const query = stationKey(routeSearch.value);
   const results = routes.filter((route) => [
-    route.name, routeModeLabel(route),
+    route.name, routeModeLabel(route), directionLabel(route),
     typeof route.icon === 'string' ? route.icon : '', ...route.stops.map((stop) => stop.name),
   ].some((value) => stationKey(value).includes(query)));
 
@@ -356,7 +368,10 @@ function renderEditorList() {
     const description = element('span', '', 'route-description');
     const first = route.stops[0].name;
     const last = route.stops.at(-1).name;
-    description.append(element('strong', route.name), element('span', first + ' to ' + last, 'details'));
+    description.append(element('strong', route.name));
+    const direction = directionLabel(route);
+    if (direction) description.append(element('span', direction, 'route-direction'));
+    description.append(element('span', first + ' to ' + last, 'details'));
     edit.append(routeBadge(route), description);
     row.append(edit);
     return row;
@@ -520,6 +535,10 @@ function updateStopRows() {
   });
 }
 
+function renderDirectionField() {
+  get('route-direction-field').hidden = bothDirections.checked;
+}
+
 function fillEditor(route) {
   editing = route?.id ?? null;
   draftChanged = false;
@@ -529,7 +548,9 @@ function fillEditor(route) {
   get('route-mode').value = routeTrainType(route) ?? route?.mode ?? 'Train';
   iconSelect.value = route?.icon ?? '';
   renderIconPreview();
-  get('both-directions').checked = route?.bidirectional ?? true;
+  bothDirections.checked = route?.bidirectional ?? true;
+  routeDirection.value = route?.direction ?? '';
+  renderDirectionField();
   get('cancel-edit').hidden = !route;
   deleteRoute.hidden = !route;
   status.textContent = '';
@@ -540,6 +561,7 @@ function fillEditor(route) {
 }
 
 routeForm.addEventListener('input', () => { draftChanged = true; });
+bothDirections.addEventListener('change', renderDirectionField);
 routeForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   const name = get('route-name').value.trim();
@@ -563,10 +585,12 @@ routeForm.addEventListener('submit', async (event) => {
     name,
     mode: trainTypes.has(selectedMode) ? 'Train' : selectedMode,
     icon: iconSelect.value,
-    bidirectional: get('both-directions').checked,
+    bidirectional: bothDirections.checked,
     stops,
   };
   if (trainTypes.has(selectedMode)) route.trainType = selectedMode;
+  const direction = routeDirection.value.trim();
+  if (!route.bidirectional && direction) route.direction = direction;
   const nextRoutes = editing ? routes.map((item) => item.id === editing ? route : item) : [...routes, route];
   const change = { action: editing ? 'route-edited' : 'route-added', subject: name };
   if (await saveNetwork(change, nextRoutes, interchangeMinutes, editing ? editRevision : revision)) {
