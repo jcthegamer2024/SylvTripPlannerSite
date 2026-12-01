@@ -1,0 +1,63 @@
+name: Deploy trip planner to GitHub Pages
+
+on:
+  push:
+    branches: ['**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: github-pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Build static site
+        env:
+          FIREBASE_WEB_CONFIG: ${{ vars.FIREBASE_WEB_CONFIG }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          const raw = process.env.FIREBASE_WEB_CONFIG;
+          let config = null;
+          if (raw) {
+            const webApp = JSON.parse(raw);
+            const fields = ['apiKey', 'authDomain', 'projectId', 'appId'];
+            if (fields.some((field) => typeof webApp?.[field] !== 'string' || !webApp[field].trim())) {
+              throw new Error('Expected the Firebase Web App configuration');
+            }
+            config = Object.fromEntries(fields.map((field) => [field, webApp[field]]));
+          }
+          writeFileSync('firebase-config.json', JSON.stringify(config));
+          NODE
+          npm run build
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment

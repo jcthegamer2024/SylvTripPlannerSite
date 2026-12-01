@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#10141d">
+  <meta name="description" content="Find the fastest train, bus and tram journeys across Sylvarion.">
+  <title>Trip Planner | Sylvarion</title>
+  <link rel="icon" href="img/brand.png">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#planner">Skip to trip planner</a>
+  <header class="site-header">
+    <div class="shell header-inner">
+      <a class="brand" href="https://sylv.ueia.net/"><img src="img/brand.png" alt="" width="36" height="36">Sylvarion</a>
+      <nav aria-label="Main navigation">
+        <a href="https://sylv.ueia.net/transport/">Transport</a>
+        <a id="planner-link" href="#planner" aria-current="page">Trip Planner</a>
+        <a href="https://sylvarionmaps.ueia.net/">SylvMaps</a>
+      </nav>
+      <a class="button secondary header-button" id="manage" href="#manage-network">Manage network</a>
+    </div>
+  </header>
+  <main id="planner">
+    <section class="hero">
+      <div class="shell hero-content">
+        <div class="hero-brand"><span class="snr-logo"><img src="img/snr/snr.png" alt="SNR"></span><p class="eyebrow">SYLVARION TRANSPORT</p></div>
+        <h1>TRIP <em>PLANNER.</em></h1>
+        <p class="intro">Find the fastest route across Sylvarion by train, bus and tram.</p>
+      </div>
+    </section>
+    <div class="shell workspace">
+      <section class="panel" aria-labelledby="plan-heading">
+        <h2 id="plan-heading">Plan a journey</h2>
+        <form id="planner-form">
+          <div class="station-fields">
+            <div><label for="from">From station</label><select id="from" required></select></div>
+            <button class="swap button secondary" id="swap" type="button" aria-label="Swap stations" title="Swap stations">⇅</button>
+            <div><label for="to">Destination station</label><select id="to" required></select></div>
+          </div>
+          <button class="button primary" type="submit">Find fastest route</button>
+        </form>
+        <p class="hint" id="network-note"></p>
+      </section>
+      <section class="panel journey-panel" aria-labelledby="journey-heading">
+        <h2 id="journey-heading">Your journey</h2>
+        <div id="journey" aria-live="polite"></div>
+      </section>
+    </div>
+    <section class="shell network" aria-labelledby="network-heading">
+      <div class="section-top">
+        <h2 id="network-heading">Network routes</h2>
+        <p class="hint" id="network-count"></p>
+      </div>
+      <ul id="network-list" class="network-list"></ul>
+    </section>
+  </main>
+  <main id="editor" class="shell staff-page" hidden>
+    <header class="staff-heading">
+      <div>
+        <a class="back-link" href="#planner">Back to trip planner</a>
+        <h1 id="editor-heading" tabindex="-1">Manage network</h1>
+        <p class="intro">Manage routes, stations and walking times.</p>
+      </div>
+      <div class="staff-session">
+        <p class="hint" id="staff-status" role="status"></p>
+        <button class="button primary" type="button" id="staff-sign-in" hidden>Sign in with Google</button>
+        <button class="button secondary" type="button" id="staff-sign-out" hidden>Sign out</button>
+      </div>
+    </header>
+    <div id="editor-content" class="staff-workspace" hidden>
+      <div class="staff-sidebar">
+        <section class="panel" aria-labelledby="routes-heading">
+          <div class="section-top staff-section-top">
+            <h2 id="routes-heading">Routes</h2>
+            <button class="button secondary" id="new-route" type="button">Add route</button>
+          </div>
+          <label for="route-search">Search routes</label>
+          <input id="route-search" type="search" placeholder="Name, mode or station">
+          <ul id="route-list" class="editor-list"></ul>
+          <p id="route-list-note" class="hint" role="status"></p>
+        </section>
+        <details class="panel network-settings">
+          <summary>Interchange settings</summary>
+          <form id="interchange-form">
+            <label for="interchange-minutes">Default walking time (min)</label>
+            <div class="interchange-fields">
+              <input id="interchange-minutes" type="number" min="0" max="60" required aria-describedby="interchange-hint">
+              <button class="button secondary" type="submit">Save</button>
+            </div>
+            <p class="hint" id="interchange-hint">Applies to line changes at the same station. For a walk between stations, create a route with mode Walking.</p>
+            <p id="interchange-status" class="save-status" role="status"></p>
+          </form>
+        </details>
+      </div>
+      <section class="panel route-editor" aria-labelledby="form-heading">
+        <form id="route-form">
+          <h2 id="form-heading">Add a route</h2>
+          <p class="hint editor-help" id="editor-help"></p>
+          <div class="editor-fields">
+            <div><label for="route-name">Route name</label><input id="route-name" required maxlength="80" placeholder="e.g. T2 Riverside"></div>
+            <div><label for="route-mode">Mode</label><select id="route-mode"><option>Train</option><option>Bus</option><option>Tram</option><option value="Walk">Walking</option></select></div>
+            <div>
+              <label for="route-icon">Line icon</label>
+              <div class="line-picker"><select id="route-icon"><option value="">Default mode icon</option></select><img id="icon-preview" alt="" hidden></div>
+            </div>
+          </div>
+          <label class="checkbox"><input id="both-directions" type="checkbox" checked> Runs in both directions</label>
+          <div class="stops-heading">
+            <h3>Stations</h3>
+            <p class="hint">Add stations in travel order. Pick an existing station to connect routes, or type a new name. Enter the travel time from the previous station.</p>
+          </div>
+          <div id="stop-rows"></div>
+          <button type="button" id="add-stop" class="button secondary">Add station</button>
+          <div class="route-footer">
+            <div class="editor-actions">
+              <button type="submit" class="button primary">Save route</button>
+              <button type="button" id="cancel-edit" class="button secondary" hidden>Cancel edit</button>
+              <button type="button" id="delete-route" class="button danger" hidden>Delete route</button>
+            </div>
+            <p id="editor-status" class="save-status" role="status"></p>
+          </div>
+        </form>
+      </section>
+    </div>
+  </main>
+  <footer><div class="shell"><strong>Sylvarion</strong><span>Minecraft city building and roleplay server</span></div></footer>
+</body>
+</html>

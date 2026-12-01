@@ -1,0 +1,25 @@
+# Include your project-specific ignores in this file
+# Read about how to use .gitignore: https://help.github.com/articles/ignoring-files
+# Useful .gitignore templates: https://github.com/github/gitignore
+node_modules/
+/dist/
+/.cache/
+
+# Local notes and IDE settings
+/AGENTS.md
+/.idea/
+/*.iml
+
+# Local environment and Firebase tooling
+.env
+.env.*
+!.env.example
+/firebase-config.local.json
+/.firebase/
+/.firebaserc
+firebase-debug*.log
+firestore-debug*.log
+ui-debug*.log
+*-firebase-adminsdk-*.json
+service-account*.json
+npm-debug*.log

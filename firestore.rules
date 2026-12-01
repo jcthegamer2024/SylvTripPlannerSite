@@ -1,0 +1,30 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isStaff() {
+      return request.auth != null
+        && request.auth.token.firebase.sign_in_provider == 'google.com'
+        && get(/databases/$(database)/documents/staff/$(request.auth.uid)).data.active == true;
+    }
+
+    function validNetwork(revision) {
+      let data = request.resource.data;
+      return data.keys().hasAll(['routes', 'interchangeMinutes', 'revision'])
+        && data.keys().hasOnly(['routes', 'interchangeMinutes', 'revision'])
+        && data.routes is list
+        && data.interchangeMinutes is int
+        && data.interchangeMinutes >= 0 && data.interchangeMinutes <= 60
+        && data.revision is int && data.revision == revision;
+    }
+
+    match /public/network {
+      allow get: if true;
+      allow create: if isStaff() && validNetwork(1);
+      allow update: if isStaff() && validNetwork(resource.data.revision + 1);
+    }
+
+    match /staff/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+    }
+  }
+}
