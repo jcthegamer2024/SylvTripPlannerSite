@@ -17,9 +17,25 @@ service cloud.firestore {
         && data.revision is int && data.revision == revision;
     }
 
+    function publishedRevision() {
+      let path = /databases/$(database)/documents/public/network;
+      return exists(path) ? get(path).data.revision : 0;
+    }
+
+    function publishesDraft() {
+      let draft = get(/databases/$(database)/documents/private/networkDraft).data;
+      return draft.revision > publishedRevision()
+        && request.resource.data == draft;
+    }
+
     match /public/network {
       allow get: if true;
-      allow create: if isStaff() && validNetwork(1);
+      allow create, update: if isStaff() && publishesDraft();
+    }
+
+    match /private/networkDraft {
+      allow get: if isStaff();
+      allow create: if isStaff() && validNetwork(publishedRevision() + 1);
       allow update: if isStaff() && validNetwork(resource.data.revision + 1);
     }
 

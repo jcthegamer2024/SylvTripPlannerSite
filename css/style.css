@@ -97,6 +97,10 @@ footer strong { color: var(--text); }
 .staff-session .hint { margin-top: 0; overflow-wrap: anywhere; }
 .staff-workspace { display: grid; grid-template-columns: minmax(250px, 1fr) minmax(0, 2.15fr); gap: 1.15rem; align-items: start; }
 .staff-workspace[hidden] { display: none; }
+.publish-panel { grid-column: 1 / -1; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .85rem 1.5rem; }
+.publish-panel h2, .publish-panel p { margin: 0; }
+.publish-panel p { margin-top: .35rem; }
+.publish-panel button:disabled { opacity: .6; cursor: default; }
 .staff-sidebar { display: grid; gap: 1rem; }
 .staff-section-top { margin-bottom: 1rem; }
 .editor-list { display: grid; gap: .4rem; margin: .75rem 0 0; max-height: 28rem; overflow: auto; padding: .2rem; }

@@ -70,6 +70,13 @@
       </div>
     </header>
     <div id="editor-content" class="staff-workspace" hidden>
+      <section class="panel publish-panel" aria-labelledby="publish-heading">
+        <div>
+          <h2 id="publish-heading">Publish the network</h2>
+          <p class="hint" id="publish-status" role="status"></p>
+        </div>
+        <button class="button primary" type="button" id="publish-network" disabled>Publish changes</button>
+      </section>
       <div class="staff-sidebar">
         <section class="panel" aria-labelledby="routes-heading">
           <div class="section-top staff-section-top">
@@ -87,7 +94,7 @@
             <label for="interchange-minutes">Default walking time (min)</label>
             <div class="interchange-fields">
               <input id="interchange-minutes" type="number" min="0" max="60" required aria-describedby="interchange-hint">
-              <button class="button secondary" type="submit">Save</button>
+              <button class="button secondary" type="submit">Save to draft</button>
             </div>
             <p class="hint" id="interchange-hint">Applies to line changes at the same station. For a walk between stations, create a route with mode Walking.</p>
             <p id="interchange-status" class="save-status" role="status"></p>
@@ -115,7 +122,7 @@
           <button type="button" id="add-stop" class="button secondary">Add station</button>
           <div class="route-footer">
             <div class="editor-actions">
-              <button type="submit" class="button primary">Save route</button>
+              <button type="submit" class="button primary">Save route to draft</button>
               <button type="button" id="cancel-edit" class="button secondary" hidden>Cancel edit</button>
               <button type="button" id="delete-route" class="button danger" hidden>Delete route</button>
             </div>

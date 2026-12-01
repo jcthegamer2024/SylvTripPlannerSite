@@ -17,6 +17,7 @@ const sampleRoutes = [
 ];
 
 const storageKey = 'sylvarion-network-v1';
+const draftStorageKey = 'sylvarion-network-draft-v1';
 const get = (id) => document.getElementById(id);
 const from = get('from');
 const to = get('to');
@@ -27,13 +28,17 @@ const stopRows = get('stop-rows');
 const status = get('editor-status');
 const routeSearch = get('route-search');
 const deleteRoute = get('delete-route');
+const publishButton = get('publish-network');
+const publishStatus = get('publish-status');
 const lineIcons = ['a', 'b', ...Array.from({ length: 11 }, (_, index) => 'u' + (index + 1))];
 const iconSelect = get('route-icon');
 for (const icon of lineIcons) iconSelect.add(new Option(icon.toUpperCase(), icon));
 
 let savedRoutes;
+let savedDraft;
 try {
   savedRoutes = JSON.parse(localStorage.getItem(storageKey));
+  savedDraft = JSON.parse(localStorage.getItem(draftStorageKey));
 } catch {
   // Use the sample network if browser storage is unavailable.
 }
@@ -50,6 +55,8 @@ let authBusy = false;
 let sharedNetwork;
 let networkReady = false;
 let networkIssue = false;
+let draftReady = false;
+let draftIssue = false;
 let session = { pending: true };
 const localDemo = !firebaseConfig && ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const editorContent = get('editor-content');
@@ -62,12 +69,15 @@ if (!localDemo) {
   routes = firebaseConfig ? [] : sampleRoutes;
   interchangeMinutes = 2;
 }
+let published = { routes, interchangeMinutes, revision: localDemo ? (savedRoutes?.revision ?? 0) : 0 };
+let draft = localDemo ? (savedDraft ?? null) : null;
+let editorStations = new Map();
 
 function renderStaffSession() {
   signIn.hidden = !sharedNetwork || session.pending || Boolean(session.user);
   signOut.hidden = !sharedNetwork || !session.user;
   signIn.disabled = signOut.disabled = authBusy || saving;
-  editorContent.hidden = !localDemo && !(session.allowed && networkReady && !networkIssue);
+  editorContent.hidden = !canEditNetwork();
   if (localDemo) staffStatus.textContent = 'Local demo editor';
   else if (!firebaseConfig) staffStatus.textContent = 'Staff editing requires a connected Firebase project.';
   else if (!sharedNetwork) staffStatus.textContent = networkIssue
@@ -79,7 +89,25 @@ function renderStaffSession() {
   else if (!session.allowed) staffStatus.textContent = 'Send this user ID to your Firebase administrator for staff access: ' + session.user.uid;
   else if (networkIssue) staffStatus.textContent = 'The shared network is unavailable. Reload to try again.';
   else if (!networkReady) staffStatus.textContent = 'Loading the shared network…';
+  else if (draftIssue) staffStatus.textContent = 'Could not load the staff draft. Check that the latest Firestore rules are published.';
+  else if (!draftReady) staffStatus.textContent = 'Loading the staff draft…';
   else staffStatus.textContent = 'Signed in as ' + (session.user.email || session.user.displayName || 'staff');
+}
+
+function canEditNetwork() {
+  return localDemo || (session.allowed && networkReady && draftReady && !networkIssue && !draftIssue);
+}
+
+function hasUnpublishedDraft() {
+  return draft?.revision > published.revision;
+}
+
+function renderPublishStatus(message) {
+  const pending = hasUnpublishedDraft();
+  publishButton.disabled = saving || !pending;
+  publishStatus.textContent = message ?? (pending
+    ? 'The draft has unpublished changes. Publishing replaces the network visitors see.'
+    : 'The published network is up to date.');
 }
 
 function element(tag, content, className) {
@@ -124,10 +152,13 @@ function renderIconPreview() {
   if (iconSelect.value) preview.src = 'img/snr/' + iconSelect.value + '.png';
 }
 
+function collectStations(networkRoutes) {
+  return new Map(networkRoutes.flatMap((route) => route.stops.map(({ name }) => [stationKey(name), name])));
+}
+
 function renderNetwork() {
-  stations = new Map(
-    routes.flatMap((route) => route.stops.map(({ name }) => [stationKey(name), name])),
-  );
+  const { routes } = published;
+  stations = collectStations(routes);
   const sorted = [...stations].sort((a, b) => a[1].localeCompare(b[1]));
   for (const [select, placeholder] of [[from, 'Select origin'], [to, 'Select destination']]) {
     const oldValue = select.value;
@@ -148,7 +179,6 @@ function renderNetwork() {
     return card;
   }));
   if (!routes.length) get('network-list').append(element('li', 'Add a route in Manage network to get started.'));
-  renderEditorList();
 }
 
 function renderJourney() {
@@ -160,7 +190,7 @@ function renderJourney() {
     journey.replaceChildren(element('p', 'Choose a different destination station.', 'details'));
     return;
   }
-  const result = fastestRoute(routes, from.value, to.value, interchangeMinutes);
+  const result = fastestRoute(published.routes, from.value, to.value, published.interchangeMinutes);
   if (!result) {
     journey.replaceChildren(element('p', 'No route connects these stations in this direction.', 'details'));
     return;
@@ -206,36 +236,39 @@ function renderJourney() {
   journey.replaceChildren(summary, itinerary);
 }
 
-async function saveNetwork(nextRoutes, nextInterchangeMinutes = interchangeMinutes, expectedRevision = revision, feedback = status) {
-  if (saving) return false;
+async function updateNetwork(action, feedback, failureMessage) {
+  if (saving || !canEditNetwork()) return false;
   saving = true;
   editorContent.inert = true;
   renderStaffSession();
+  renderPublishStatus();
   try {
-    if (sharedNetwork && session.allowed && networkReady && !networkIssue) {
-      await sharedNetwork.save(nextRoutes, nextInterchangeMinutes, expectedRevision);
-      if (revision > expectedRevision) return true;
-      revision = expectedRevision + 1;
-    } else if (localDemo) {
-      localStorage.setItem(storageKey, JSON.stringify({ routes: nextRoutes, interchangeMinutes: nextInterchangeMinutes }));
-    } else {
-      return false;
-    }
+    await action();
+    return true;
   } catch (error) {
     feedback.textContent = error.code === 'network-conflict'
       ? 'The network changed elsewhere. Reopen this edit and try again.'
-      : 'The network could not be saved. Check your connection and staff access.';
+      : failureMessage;
     return false;
   } finally {
     saving = false;
     editorContent.inert = false;
     renderStaffSession();
+    publishButton.disabled = !hasUnpublishedDraft();
   }
-  routes = nextRoutes;
-  interchangeMinutes = nextInterchangeMinutes;
-  renderNetwork();
-  renderJourney();
-  return true;
+}
+
+function saveNetwork(nextRoutes, nextInterchangeMinutes = interchangeMinutes, expectedRevision = revision, feedback = status) {
+  return updateNetwork(async () => {
+    let next;
+    if (localDemo) {
+      next = { routes: nextRoutes, interchangeMinutes: nextInterchangeMinutes, revision: expectedRevision + 1 };
+      localStorage.setItem(draftStorageKey, JSON.stringify(next));
+    } else {
+      next = await sharedNetwork.save(nextRoutes, nextInterchangeMinutes, expectedRevision);
+    }
+    if (canEditNetwork() && next.revision >= revision) receiveDraft(next);
+  }, feedback, 'The draft could not be saved. Check your connection and staff access.');
 }
 
 function editorButton(label, action) {
@@ -316,7 +349,7 @@ function enableStationSuggestions(input, list) {
   function suggest() {
     close();
     const query = stationKey(input.value);
-    const matches = [...stations].filter(([key]) => key.includes(query))
+    const matches = [...editorStations].filter(([key]) => key.includes(query))
       .sort(([keyA, nameA], [keyB, nameB]) =>
         Number(keyB.startsWith(query)) - Number(keyA.startsWith(query)) || nameA.localeCompare(nameB));
     list.replaceChildren(...matches.map(([, name], index) => {
@@ -450,7 +483,7 @@ routeForm.addEventListener('submit', async (event) => {
   const stops = [...stopRows.children].map((row, index) => {
     const [station, time] = row.querySelectorAll('input');
     const entered = station.value.trim().replace(/\s+/g, ' ');
-    const name = stations.get(stationKey(entered)) ?? entered;
+    const name = editorStations.get(stationKey(entered)) ?? entered;
     return index ? { name, minutes: Number(time.value) } : { name };
   });
   if (!name || stops.some((stop) => !stop.name)) {
@@ -472,7 +505,7 @@ routeForm.addEventListener('submit', async (event) => {
   const nextRoutes = editing ? routes.map((item) => item.id === editing ? route : item) : [...routes, route];
   if (await saveNetwork(nextRoutes, interchangeMinutes, editing ? editRevision : revision)) {
     fillEditor(routes.find((item) => item.id === route.id));
-    status.textContent = name + ' saved.';
+    status.textContent = name + ' saved to the draft.';
   }
 });
 
@@ -506,16 +539,16 @@ get('interchange-form').addEventListener('submit', async (event) => {
   const feedback = get('interchange-status');
   if (await saveNetwork(routes, Number(walkingSetting.value), settingsRevision, feedback)) {
     settingsRevision = revision;
-    feedback.textContent = 'Interchange walking time saved.';
+    feedback.textContent = 'Interchange walking time saved to the draft.';
   }
 });
 get('cancel-edit').addEventListener('click', () => openRoute());
 deleteRoute.addEventListener('click', async () => {
   const route = routes.find(({ id }) => id === editing);
-  if (!route || !window.confirm('Delete ' + route.name + ' from the network?')) return;
+  if (!route || !window.confirm('Remove ' + route.name + ' from the draft?')) return;
   if (!await saveNetwork(routes.filter(({ id }) => id !== route.id), interchangeMinutes, editRevision)) return;
   fillEditor();
-  status.textContent = route.name + ' deleted.';
+  status.textContent = route.name + ' removed from the draft.';
   get('route-name').focus();
 });
 get('add-stop').addEventListener('click', () => {
@@ -523,6 +556,24 @@ get('add-stop').addEventListener('click', () => {
   draftChanged = true;
   updateStopRows();
   input.focus();
+});
+publishButton.addEventListener('click', async () => {
+  if (!hasUnpublishedDraft() || !canEditNetwork()) return;
+  if (draftChanged || !walkingSetting.validity.valid || Number(walkingSetting.value) !== interchangeMinutes) {
+    renderPublishStatus('Save your edits or restore the saved values before publishing.');
+    return;
+  }
+  const pending = draft;
+  if (!window.confirm('Publish the saved draft? Visitors will see the updated network immediately.')) return;
+  const ok = await updateNetwork(async () => {
+    if (localDemo) {
+      localStorage.setItem(storageKey, JSON.stringify(pending));
+      receiveNetwork(pending);
+    } else {
+      receiveNetwork(await sharedNetwork.publish(pending.revision));
+    }
+  }, publishStatus, 'The draft could not be published. Check your connection and staff access.');
+  if (ok) renderPublishStatus(hasUnpublishedDraft() ? undefined : 'Network published.');
 });
 get('planner-form').addEventListener('submit', (event) => {
   event.preventDefault();
@@ -536,16 +587,18 @@ get('swap').addEventListener('click', () => {
 });
 
 renderNetwork();
-if (routes === sampleRoutes) {
+if (published.routes === sampleRoutes) {
   from.value = 'sylvarion central';
   to.value = 'marina';
 }
 renderJourney();
-walkingSetting.value = interchangeMinutes;
+applyEditorNetwork();
 fillEditor();
 showPage();
 
-get('editor-help').textContent = localDemo ? 'Changes are saved in this browser.' : 'Saving publishes changes to the shared planner.';
+get('editor-help').textContent = localDemo
+  ? 'Drafts and publishing are local to this browser.'
+  : 'Save edits to the shared staff draft, then publish when they’re ready for visitors.';
 
 function showNetworkError() {
   networkIssue = true;
@@ -553,31 +606,61 @@ function showNetworkError() {
   renderNetwork();
 }
 
-function receiveNetwork(network) {
-  const valid = Array.isArray(network.routes) && Number.isInteger(network.revision)
+function validNetwork(network) {
+  return Array.isArray(network.routes) && Number.isInteger(network.revision)
     && Number.isInteger(network.interchangeMinutes)
     && network.routes.every((route) => route && typeof route.name === 'string' && typeof route.id === 'string'
       && ['Train', 'Bus', 'Tram', 'Walk'].includes(route.mode) && typeof route.bidirectional === 'boolean'
       && Array.isArray(route.stops) && route.stops.length >= 2 && route.stops.every((stop, index) =>
         stop && typeof stop.name === 'string' && stationKey(stop.name) && (!index ||
           (Number.isInteger(stop.minutes) && stop.minutes > 0 && stop.minutes <= 1440))));
-  if (!valid) {
+}
+
+function applyEditorNetwork() {
+  const next = hasUnpublishedDraft() ? draft : published;
+  if (!walkingSetting.value || Number(walkingSetting.value) === interchangeMinutes) {
+    walkingSetting.value = next.interchangeMinutes;
+    settingsRevision = next.revision;
+  }
+  routes = next.routes;
+  interchangeMinutes = next.interchangeMinutes;
+  revision = next.revision;
+  editorStations = collectStations(routes);
+  renderEditorList();
+  renderPublishStatus();
+}
+
+function receiveNetwork(network) {
+  if (!validNetwork(network)) {
     showNetworkError();
     return;
   }
-  if (network.revision < revision) return;
-  if (!networkReady || Number(walkingSetting.value) === interchangeMinutes) {
-    walkingSetting.value = network.interchangeMinutes;
-    settingsRevision = network.revision;
-  }
-  routes = network.routes;
-  interchangeMinutes = network.interchangeMinutes;
-  revision = network.revision;
+  if (network.revision < published.revision) return;
+  published = network;
   networkReady = true;
   networkIssue = false;
   renderStaffSession();
+  applyEditorNetwork();
   renderNetwork();
   renderJourney();
+}
+
+function showDraftError() {
+  draftIssue = true;
+  renderStaffSession();
+}
+
+function receiveDraft(next) {
+  if (next && !validNetwork(next)) {
+    showDraftError();
+    return;
+  }
+  if (next && next.revision < draft?.revision) return;
+  draft = next;
+  draftReady = true;
+  draftIssue = false;
+  applyEditorNetwork();
+  renderStaffSession();
 }
 
 async function startSharedNetwork() {
@@ -586,9 +669,18 @@ async function startSharedNetwork() {
     sharedNetwork = connectNetwork(firebaseConfig, {
       onNetwork: receiveNetwork,
       onNetworkError: showNetworkError,
+      onDraft: receiveDraft,
+      onDraftError: showDraftError,
       onSession: (nextSession) => {
         session = nextSession;
-        if (!session.allowed) fillEditor();
+        if (!session.allowed) {
+          draftReady = false;
+          draftIssue = false;
+          draft = null;
+          walkingSetting.value = '';
+          applyEditorNetwork();
+          fillEditor();
+        }
         renderStaffSession();
       },
     });
