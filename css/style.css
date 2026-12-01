@@ -101,6 +101,11 @@ footer strong { color: var(--text); }
 .publish-panel h2, .publish-panel p { margin: 0; }
 .publish-panel p { margin-top: .35rem; }
 .publish-panel button:disabled { opacity: .6; cursor: default; }
+.audit-panel { grid-column: 1 / -1; }
+.audit-panel summary { font-weight: 750; cursor: pointer; }
+.audit-list { list-style: none; padding: 0; margin: .8rem 0 0; }
+.audit-list:empty { display: none; }
+.audit-list li { display: grid; gap: .2rem; padding: .65rem 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
 .staff-sidebar { display: grid; gap: 1rem; }
 .staff-section-top { margin-bottom: 1rem; }
 .editor-list { display: grid; gap: .4rem; margin: .75rem 0 0; max-height: 28rem; overflow: auto; padding: .2rem; }

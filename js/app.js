@@ -30,6 +30,10 @@ const routeSearch = get('route-search');
 const deleteRoute = get('delete-route');
 const publishButton = get('publish-network');
 const publishStatus = get('publish-status');
+const auditPanel = get('audit-panel');
+const auditStatus = get('audit-status');
+const auditList = get('audit-list');
+let stopAudit;
 const lineIcons = ['a', 'b', ...Array.from({ length: 11 }, (_, index) => 'u' + (index + 1))];
 const iconSelect = get('route-icon');
 for (const icon of lineIcons) iconSelect.add(new Option(icon.toUpperCase(), icon));
@@ -92,6 +96,46 @@ function renderStaffSession() {
   else if (draftIssue) staffStatus.textContent = 'Could not load the staff draft. Check that the latest Firestore rules are published.';
   else if (!draftReady) staffStatus.textContent = 'Loading the staff draft…';
   else staffStatus.textContent = 'Signed in as ' + (session.user.email || session.user.displayName || 'staff');
+  syncAudit();
+}
+
+function syncAudit() {
+  if (!auditPanel.open || editor.hidden || !canEditNetwork()) {
+    stopAudit?.();
+    stopAudit = undefined;
+    auditList.replaceChildren();
+    auditStatus.textContent = '';
+    return;
+  }
+  if (!sharedNetwork) {
+    auditStatus.textContent = 'Audit logs are available when connected to Firebase.';
+    return;
+  }
+  if (stopAudit) return;
+  auditStatus.textContent = 'Loading audit logs…';
+  stopAudit = sharedNetwork.watchAudit((entries) => {
+    const labels = {
+      'route-added': 'Added route to draft',
+      'route-edited': 'Edited draft route',
+      'route-removed': 'Removed draft route',
+      'walk-time': 'Changed draft interchange walking time',
+      published: 'Published network',
+    };
+    auditStatus.textContent = entries.length ? 'Latest 30 changes' : 'No changes recorded yet.';
+    auditList.replaceChildren(...entries.map((entry) => {
+      const row = element('li');
+      const label = labels[entry.action] ?? 'Updated network';
+      const timestamp = entry.createdAt?.toDate().toLocaleString() ?? 'Saving…';
+      row.append(
+        element('strong', entry.subject ? label + ' · ' + entry.subject : label),
+        element('span', timestamp + ' · ' + (entry.actorEmail || entry.actorUid), 'details'),
+      );
+      return row;
+    }));
+  }, () => {
+    auditList.replaceChildren();
+    auditStatus.textContent = 'Could not load audit logs. Close and reopen this section to retry.';
+  });
 }
 
 function canEditNetwork() {
@@ -264,14 +308,14 @@ async function updateNetwork(action, feedback, failureMessage) {
   }
 }
 
-function saveNetwork(nextRoutes, nextInterchangeMinutes = interchangeMinutes, expectedRevision = revision, feedback = status) {
+function saveNetwork(change, nextRoutes, nextInterchangeMinutes = interchangeMinutes, expectedRevision = revision, feedback = status) {
   return updateNetwork(async () => {
     let next;
     if (localDemo) {
       next = { routes: nextRoutes, interchangeMinutes: nextInterchangeMinutes, revision: expectedRevision + 1 };
       localStorage.setItem(draftStorageKey, JSON.stringify(next));
     } else {
-      next = await sharedNetwork.save(nextRoutes, nextInterchangeMinutes, expectedRevision);
+      next = await sharedNetwork.save(nextRoutes, nextInterchangeMinutes, expectedRevision, change);
     }
     if (canEditNetwork() && next.revision >= revision) receiveDraft(next);
   }, feedback, 'The draft could not be saved. Check your connection and staff access.');
@@ -509,7 +553,8 @@ routeForm.addEventListener('submit', async (event) => {
     stops,
   };
   const nextRoutes = editing ? routes.map((item) => item.id === editing ? route : item) : [...routes, route];
-  if (await saveNetwork(nextRoutes, interchangeMinutes, editing ? editRevision : revision)) {
+  const change = { action: editing ? 'route-edited' : 'route-added', subject: name };
+  if (await saveNetwork(change, nextRoutes, interchangeMinutes, editing ? editRevision : revision)) {
     fillEditor(routes.find((item) => item.id === route.id));
     status.textContent = name + ' saved to the draft.';
   }
@@ -525,6 +570,7 @@ function showPage(focusHeading = false) {
   document.querySelector('.skip').href = staffPage ? '#manage-network' : '#planner';
   document.querySelector('.skip').textContent = staffPage ? 'Skip to network editor' : 'Skip to trip planner';
   document.title = staffPage ? 'Manage network | Sylvarion' : 'Trip Planner | Sylvarion';
+  syncAudit();
   if (focusHeading && staffPage) {
     window.scrollTo(0, 0);
     get('editor-heading').focus({ preventScroll: true });
@@ -532,6 +578,7 @@ function showPage(focusHeading = false) {
 }
 
 window.addEventListener('hashchange', () => showPage(true));
+auditPanel.addEventListener('toggle', syncAudit);
 document.querySelector('.skip').addEventListener('click', (event) => {
   if (editor.hidden) return;
   event.preventDefault();
@@ -543,7 +590,8 @@ iconSelect.addEventListener('change', renderIconPreview);
 get('interchange-form').addEventListener('submit', async (event) => {
   event.preventDefault();
   const feedback = get('interchange-status');
-  if (await saveNetwork(routes, Number(walkingSetting.value), settingsRevision, feedback)) {
+  const minutes = Number(walkingSetting.value);
+  if (await saveNetwork({ action: 'walk-time', subject: minutes + ' min' }, routes, minutes, settingsRevision, feedback)) {
     settingsRevision = revision;
     feedback.textContent = 'Interchange walking time saved to the draft.';
   }
@@ -552,7 +600,8 @@ get('cancel-edit').addEventListener('click', () => openRoute());
 deleteRoute.addEventListener('click', async () => {
   const route = routes.find(({ id }) => id === editing);
   if (!route || !window.confirm('Remove ' + route.name + ' from the draft?')) return;
-  if (!await saveNetwork(routes.filter(({ id }) => id !== route.id), interchangeMinutes, editRevision)) return;
+  const change = { action: 'route-removed', subject: route.name };
+  if (!await saveNetwork(change, routes.filter(({ id }) => id !== route.id), interchangeMinutes, editRevision)) return;
   fillEditor();
   status.textContent = route.name + ' removed from the draft.';
   get('route-name').focus();

@@ -17,9 +17,12 @@ service cloud.firestore {
         && data.revision is int && data.revision == revision;
     }
 
-    function publishedRevision() {
-      let path = /databases/$(database)/documents/public/network;
+    function revisionAt(path) {
       return exists(path) ? get(path).data.revision : 0;
+    }
+
+    function publishedRevision() {
+      return revisionAt(/databases/$(database)/documents/public/network);
     }
 
     function publishesDraft() {
@@ -28,15 +31,44 @@ service cloud.firestore {
         && request.resource.data == draft;
     }
 
+    function hasAudit(kind) {
+      let auditId = kind + '-' + string(request.resource.data.revision);
+      let entry = getAfter(/databases/$(database)/documents/auditLogs/$(auditId)).data;
+      return entry.actorUid == request.auth.uid && entry.createdAt == request.time;
+    }
+
+    function validAudit(auditId) {
+      let entry = request.resource.data;
+      let kind = entry.action == 'published' ? 'publish' : 'draft';
+      let target = kind == 'publish'
+        ? /databases/$(database)/documents/public/network
+        : /databases/$(database)/documents/private/networkDraft;
+      return entry.keys().hasOnly(['action', 'subject', 'revision', 'actorUid', 'actorEmail', 'createdAt'])
+        && entry.action in ['route-added', 'route-edited', 'route-removed', 'walk-time', 'published']
+        && entry.subject is string && entry.subject.size() <= 80
+        && entry.actorUid == request.auth.uid
+        && entry.actorEmail == request.auth.token.get('email', '')
+        && entry.createdAt == request.time
+        && entry.revision is int
+        && auditId == kind + '-' + string(entry.revision)
+        && entry.revision > revisionAt(target)
+        && getAfter(target).data.revision == entry.revision;
+    }
+
     match /public/network {
       allow get: if true;
-      allow create, update: if isStaff() && publishesDraft();
+      allow create, update: if isStaff() && publishesDraft() && hasAudit('publish');
     }
 
     match /private/networkDraft {
       allow get: if isStaff();
-      allow create: if isStaff() && validNetwork(publishedRevision() + 1);
-      allow update: if isStaff() && validNetwork(resource.data.revision + 1);
+      allow create: if isStaff() && validNetwork(publishedRevision() + 1) && hasAudit('draft');
+      allow update: if isStaff() && validNetwork(resource.data.revision + 1) && hasAudit('draft');
+    }
+
+    match /auditLogs/{auditId} {
+      allow list: if isStaff() && request.query.limit <= 30;
+      allow create: if isStaff() && validAudit(auditId);
     }
 
     match /staff/{uid} {
