@@ -176,6 +176,12 @@ function renderNetwork() {
     const first = route.stops[0].name;
     const last = route.stops.at(-1).name;
     card.append(element('p', first + (route.bidirectional ? ' ↔ ' : ' → ') + last, 'details'));
+    for (const [index, stop] of route.stops.slice(1).entries()) {
+      if (stop.minutes !== undefined) continue;
+      const segment = element('p', route.stops[index].name + ' to ' + stop.name + ' · ', 'details');
+      segment.append(element('strong', 'N/A'));
+      card.append(segment);
+    }
     return card;
   }));
   if (!routes.length) get('network-list').append(element('li', 'Add a route in Manage network to get started.'));
@@ -318,7 +324,7 @@ function moveStop(row, up) {
     if (priorStations.get(stop) !== stop.previousElementSibling) stop.querySelector('[type=number]').value = '';
   }
   draftChanged = true;
-  status.textContent = 'Station moved. Enter the travel times for the changed connections.';
+  status.textContent = 'Station moved. Travel times for the changed connections were cleared.';
   updateStopRows();
   row.querySelector('input').focus();
 }
@@ -409,6 +415,7 @@ function appendStop({ name = '', minutes = '' } = {}) {
   time.type = 'number';
   time.min = '1';
   time.max = '1440';
+  time.placeholder = 'N/A';
   time.value = minutes;
   timeField.append(element('label', 'From previous (min)'), time);
 
@@ -445,7 +452,6 @@ function updateStopRows() {
     time.id = 'travel-' + number;
     timeLabel.htmlFor = time.id;
     time.setAttribute('aria-label', 'Minutes from station ' + index + ' to station ' + number);
-    time.required = index > 0;
     time.parentElement.hidden = index === 0;
     if (index === 0) time.value = '';
     up.disabled = index === 0;
@@ -484,7 +490,7 @@ routeForm.addEventListener('submit', async (event) => {
     const [station, time] = row.querySelectorAll('input');
     const entered = station.value.trim().replace(/\s+/g, ' ');
     const name = editorStations.get(stationKey(entered)) ?? entered;
-    return index ? { name, minutes: Number(time.value) } : { name };
+    return index && time.value !== '' ? { name, minutes: Number(time.value) } : { name };
   });
   if (!name || stops.some((stop) => !stop.name)) {
     status.textContent = 'Enter a route name and a name for every station.';
@@ -612,7 +618,7 @@ function validNetwork(network) {
     && network.routes.every((route) => route && typeof route.name === 'string' && typeof route.id === 'string'
       && ['Train', 'Bus', 'Tram', 'Walk'].includes(route.mode) && typeof route.bidirectional === 'boolean'
       && Array.isArray(route.stops) && route.stops.length >= 2 && route.stops.every((stop, index) =>
-        stop && typeof stop.name === 'string' && stationKey(stop.name) && (!index ||
+        stop && typeof stop.name === 'string' && stationKey(stop.name) && (!index || stop.minutes === undefined ||
           (Number.isInteger(stop.minutes) && stop.minutes > 0 && stop.minutes <= 1440))));
 }
 

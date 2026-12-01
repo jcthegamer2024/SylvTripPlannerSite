@@ -11,9 +11,10 @@ export function fastestRoute(routes, origin, destination, interchangeMinutes = 0
 
   for (const route of routes) {
     for (let i = 1; i < route.stops.length; i++) {
+      const minutes = route.stops[i].minutes;
+      if (minutes === undefined) continue;
       const from = stationKey(route.stops[i - 1].name);
       const to = stationKey(route.stops[i].name);
-      const minutes = route.stops[i].minutes;
       connect(from, to, route, minutes);
       if (route.bidirectional) connect(to, from, route, minutes);
     }
