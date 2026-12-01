@@ -107,7 +107,17 @@
           <p class="hint editor-help" id="editor-help"></p>
           <div class="editor-fields">
             <div><label for="route-name">Route name</label><input id="route-name" required maxlength="80" placeholder="e.g. T2 Riverside"></div>
-            <div><label for="route-mode">Mode</label><select id="route-mode"><option>Train</option><option>Bus</option><option>Tram</option><option value="Walk">Walking</option></select></div>
+            <div>
+              <label for="route-mode">Mode</label>
+              <select id="route-mode">
+                <option>Train</option>
+                <option value="Metro">Train (Metro)</option>
+                <option value="Mainline">Train (Mainline)</option>
+                <option>Bus</option>
+                <option>Tram</option>
+                <option value="Walk">Walking</option>
+              </select>
+            </div>
             <div>
               <label for="route-icon">Line icon</label>
               <div class="line-picker"><select id="route-icon"><option value="">Default mode icon</option></select><img id="icon-preview" alt="" hidden></div>

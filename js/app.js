@@ -35,6 +35,7 @@ const auditStatus = get('audit-status');
 const auditList = get('audit-list');
 let stopAudit;
 const lineIcons = ['a', 'b', ...Array.from({ length: 11 }, (_, index) => 'u' + (index + 1))];
+const trainTypes = new Set(['Metro', 'Mainline']);
 const iconSelect = get('route-icon');
 for (const icon of lineIcons) iconSelect.add(new Option(icon.toUpperCase(), icon));
 
@@ -161,7 +162,17 @@ function element(tag, content, className) {
   return node;
 }
 
-function badge(mode) {
+function routeTrainType(route) {
+  return route?.mode === 'Train' && trainTypes.has(route.trainType) ? route.trainType : undefined;
+}
+
+function routeModeLabel(route) {
+  const trainType = routeTrainType(route);
+  if (trainType) return 'Train (' + trainType + ')';
+  return route.mode === 'Walk' ? 'Walking' : route.mode;
+}
+
+function badge(mode, text = mode) {
   const paths = {
     Train: 'M6 15V6a3 3 0 0 1 3-3h6a3 3 0 0 1 3 3v9a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2ZM6 10h12M9 14h.01M15 14h.01M9 17l-3 4m9-4 3 4',
     Bus: 'M5 17V6a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v11H5Zm0-7h14M8 14h.01M16 14h.01M7 17v3m10-3v3',
@@ -176,17 +187,19 @@ function badge(mode) {
   path.setAttribute('d', paths[mode]);
   icon.append(path);
   const label = element('span', '', 'badge ' + mode.toLowerCase());
-  label.append(icon, mode);
+  label.append(icon, text);
   return label;
 }
 
 function routeBadge(route) {
-  if (route.mode === 'Walk' || !lineIcons.includes(route.icon)) return badge(route.mode);
+  if (route.mode === 'Walk' || !lineIcons.includes(route.icon)) return badge(route.mode, routeModeLabel(route));
   const label = element('span', '', 'line-badge');
   const icon = element('img');
   icon.src = 'img/snr/' + route.icon + '.png';
-  icon.alt = route.mode + ' line ' + route.icon.toUpperCase();
+  const trainType = routeTrainType(route);
+  icon.alt = (trainType ? 'Line ' : route.mode + ' line ') + route.icon.toUpperCase();
   label.append(icon);
+  if (trainType) label.append(element('span', routeModeLabel(route), 'line-mode'));
   return label;
 }
 
@@ -331,7 +344,7 @@ function editorButton(label, action) {
 function renderEditorList() {
   const query = stationKey(routeSearch.value);
   const results = routes.filter((route) => [
-    route.name, route.mode === 'Walk' ? 'Walking' : route.mode,
+    route.name, routeModeLabel(route),
     typeof route.icon === 'string' ? route.icon : '', ...route.stops.map((stop) => stop.name),
   ].some((value) => stationKey(value).includes(query)));
 
@@ -513,7 +526,7 @@ function fillEditor(route) {
   editRevision = revision;
   get('form-heading').textContent = route ? 'Edit ' + route.name : 'Add a route';
   get('route-name').value = route?.name ?? '';
-  get('route-mode').value = route?.mode ?? 'Train';
+  get('route-mode').value = routeTrainType(route) ?? route?.mode ?? 'Train';
   iconSelect.value = route?.icon ?? '';
   renderIconPreview();
   get('both-directions').checked = route?.bidirectional ?? true;
@@ -544,14 +557,16 @@ routeForm.addEventListener('submit', async (event) => {
     status.textContent = 'Consecutive stations must have different names.';
     return;
   }
+  const selectedMode = get('route-mode').value;
   const route = {
     id: editing ?? crypto.randomUUID(),
     name,
-    mode: get('route-mode').value,
+    mode: trainTypes.has(selectedMode) ? 'Train' : selectedMode,
     icon: iconSelect.value,
     bidirectional: get('both-directions').checked,
     stops,
   };
+  if (trainTypes.has(selectedMode)) route.trainType = selectedMode;
   const nextRoutes = editing ? routes.map((item) => item.id === editing ? route : item) : [...routes, route];
   const change = { action: editing ? 'route-edited' : 'route-added', subject: name };
   if (await saveNetwork(change, nextRoutes, interchangeMinutes, editing ? editRevision : revision)) {
